@@ -21,6 +21,23 @@ local function notified(pattern)
 	return false
 end
 
+local function buffer_text()
+	return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), " "):gsub("%s+", " ")
+end
+
+-- Collect highlighted span texts by group from the current buffer.
+local function highlights(group)
+	local ns = vim.api.nvim_get_namespaces().wikiman
+	local out = {}
+	for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, { details = true })) do
+		if m[4].hl_group == group and m[4].end_col then
+			local line = vim.api.nvim_buf_get_lines(0, m[2], m[2] + 1, false)[1]
+			table.insert(out, line:sub(m[3] + 1, m[4].end_col))
+		end
+	end
+	return out
+end
+
 -- Opening an article renders a man-page style buffer
 vim.cmd("Wiki Python (programming language)")
 check(
@@ -52,6 +69,25 @@ end
 check(wrapped, "body text is indented like a man page")
 check(not too_long, "no line exceeds the configured width")
 
+local text = buffer_text()
+check(not text:find("fake{color", 1, true), "inline style tags are dropped")
+check(text:find("indentation.[1] Python", 1, true), "citation indicator is kept inline")
+check(text:find("python.org <https://www.python.org/>", 1, true), "external links show their URL")
+check(text:find("[image: Guido van Rossum in 2006]", 1, true), "figures render caption or alt text")
+
+-- Tables render as box-drawing grids
+check(text:find("Release history", 1, true), "table caption is shown")
+check(text:find("│ Version │ Released │", 1, true), "table header row renders in a grid")
+check(
+	text:find("┌─────────┬──────────┐", 1, true),
+	"table has box-drawing borders"
+)
+check(text:find("│ 3.x", 1, true) and text:find("│ ongoing", 1, true), "rowspan cells expand into the grid")
+check(text:find("• Python Software Foundation", 1, true), "list items render with bullets")
+
+check(vim.tbl_contains(highlights("WikimanLink"), "programming language"), "wiki links are highlighted")
+check(vim.tbl_contains(highlights("WikimanCitation"), "[1]"), "citations are highlighted")
+
 -- q closes the window
 check(#vim.api.nvim_tabpage_list_wins(0) == 2, "article opened in a split")
 vim.cmd("normal q")
@@ -76,7 +112,7 @@ check(
 	end),
 	"math article opens"
 )
-local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), " "):gsub("%s+", " ")
+text = buffer_text()
 check(not text:find("displaystyle"), "no raw LaTeX wrapper in output")
 check(text:find("Heegner number d=-163, the j-function", 1, true), "inline formula spliced into sentence")
 check(text:find("sqrt(163)", 1, true), "sqrt is rendered readably")
@@ -87,22 +123,15 @@ check(
 	"text after a formula continues the sentence"
 )
 check(text:find("The series was published"), "new paragraph after formula stays separate")
-check(not text:find("[\1\2]"), "no sentinel bytes leak into the buffer")
+check(not text:find("[\1\2\3\5]"), "no sentinel bytes leak into the buffer")
 check(text:find("fractions such as 22/7.", 1, true), "invisible word joiners are stripped")
 check(not text:find("\226\129\160"), "no U+2060 characters remain")
 
-local wikins = vim.api.nvim_get_namespaces().wikiman
-local math_texts = {}
-for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, wikins, 0, -1, { details = true })) do
-	if m[4].hl_group == "WikimanMath" then
-		local row, col = m[2], m[3]
-		local line = vim.api.nvim_buf_get_lines(0, row, row + 1, false)[1]
-		table.insert(math_texts, line:sub(col + 1, m[4].end_col))
-	end
-end
+local math_texts = highlights("WikimanMath")
 local highlighted = table.concat(math_texts, " ")
 check(vim.tbl_contains(math_texts, "d=-163"), "inline formula is highlighted")
 check(vim.tbl_contains(math_texts, "22/7"), "word-joiner fraction is highlighted")
+check(vim.tbl_contains(math_texts, "π"), "texhtml inline math is highlighted")
 check(highlighted:find("Σ_(k=0)^∞", 1, true) ~= nil, "display formula is highlighted")
 check(not highlighted:find("Heegner", 1, true), "prose around formulas is not highlighted")
 vim.cmd("normal q")

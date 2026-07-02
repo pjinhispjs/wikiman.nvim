@@ -1,4 +1,5 @@
 local api = require("wikiman.api")
+local html = require("wikiman.html")
 local render = require("wikiman.render")
 
 local M = {}
@@ -23,7 +24,7 @@ local function open_window(buf)
 		tab = "tab sbuffer",
 	})[M.config.open] or "sbuffer"
 	vim.cmd(cmd .. " " .. buf)
-	for opt, val in pairs({ number = false, relativenumber = false, list = false }) do
+	for opt, val in pairs({ number = false, relativenumber = false, list = false, wrap = false }) do
 		vim.api.nvim_set_option_value(opt, val, { scope = "local", win = 0 })
 	end
 end
@@ -64,8 +65,16 @@ local function display(page)
 	bufs[page.title] = buf
 	vim.api.nvim_buf_set_name(buf, "wiki://" .. page.title)
 
-	vim.api.nvim_set_hl(0, "WikimanMath", { link = "Special", default = true })
-	local lines, hls = render.render(page.title, page.extract, { width = M.config.width })
+	for group, target in pairs({
+		WikimanMath = "Special",
+		WikimanLink = "Underlined",
+		WikimanCitation = "Comment",
+		WikimanTableBorder = "Comment",
+	}) do
+		vim.api.nvim_set_hl(0, group, { link = target, default = true })
+	end
+	local blocks = html.to_blocks(page.html)
+	local lines, hls = render.render(page.title, blocks, { width = M.config.width })
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 	for _, h in ipairs(hls) do
 		if h.end_col then

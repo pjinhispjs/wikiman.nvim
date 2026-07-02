@@ -2,21 +2,23 @@ local M = {}
 
 local INDENT = 7
 
-local function wrap(text, width, indent)
-	local prefix = string.rep(" ", indent)
+local SPAN_GROUP = { ["\1"] = "WikimanMath", ["\3"] = "WikimanLink", ["\5"] = "WikimanCitation" }
+
+local function wrap(text, width, first_prefix, cont_prefix)
 	local lines = {}
-	local line = prefix
+	local line, prefix = nil, first_prefix
 	for word in text:gmatch("%S+") do
-		if line == prefix then
+		if not line then
 			line = prefix .. word
 		elseif #line + 1 + #word > width then
 			table.insert(lines, line)
+			prefix = cont_prefix
 			line = prefix .. word
 		else
 			line = line .. " " .. word
 		end
 	end
-	if line ~= prefix then
+	if line then
 		table.insert(lines, line)
 	end
 	return lines
@@ -32,219 +34,280 @@ local function layout(left, mid, right, width)
 	return left .. string.rep(" ", lgap) .. mid .. string.rep(" ", gap - lgap) .. right
 end
 
-local SYMBOLS = {
-	infty = "∞",
-	pi = "π",
-	cdot = "·",
-	times = "×",
-	pm = "±",
-	leq = "≤",
-	le = "≤",
-	geq = "≥",
-	ge = "≥",
-	neq = "≠",
-	ne = "≠",
-	approx = "≈",
-	equiv = "≡",
-	propto = "∝",
-	sum = "Σ",
-	prod = "Π",
-	int = "∫",
-	partial = "∂",
-	alpha = "α",
-	beta = "β",
-	gamma = "γ",
-	delta = "δ",
-	epsilon = "ε",
-	varepsilon = "ε",
-	theta = "θ",
-	lambda = "λ",
-	mu = "μ",
-	sigma = "σ",
-	phi = "φ",
-	varphi = "φ",
-	omega = "ω",
-	Gamma = "Γ",
-	Delta = "Δ",
-	Theta = "Θ",
-	Lambda = "Λ",
-	Sigma = "Σ",
-	Phi = "Φ",
-	Omega = "Ω",
-	to = "→",
-	rightarrow = "→",
-	mapsto = "↦",
-	["in"] = "∈",
-	subset = "⊂",
-	cup = "∪",
-	cap = "∩",
-	ldots = "…",
-	dots = "…",
-	cdots = "⋯",
-	sim = "~",
-	log = "log",
-	ln = "ln",
-	exp = "exp",
-	sin = "sin",
-	cos = "cos",
-	tan = "tan",
-	max = "max",
-	min = "min",
-	lim = "lim",
-	mod = "mod",
-	bmod = "mod",
-}
-
--- Wikipedia templates emit invisible formatting characters. Word joiners
--- (U+2060) come in pairs around inline math like 22/7, so those become
--- formula sentinels for highlighting. The rest is stripped: soft hyphen,
--- zero-width space, stray joiners, the invisible math operators
--- U+2061-U+2064, and the BOM.
-local function preprocess(s)
-	s = s:gsub("\226\129\160([^\n]-)\226\129\160", "\1%1\2")
-	return (s:gsub("\194\173", ""):gsub("\226\128\139", ""):gsub("\226\129[\160-\164]", ""):gsub("\239\187\191", ""))
-end
-
--- Strip the outer braces of a %b{} capture.
-local function unbrace(braced)
-	return vim.trim(braced:sub(2, -2))
-end
-
--- Parenthesize unless the expression is a single simple token.
-local function group(s)
-	if s:find("[%s+%-*/=^_]") then
-		return "(" .. s .. ")"
+local function ensure_blank(st)
+	if st.lines[#st.lines] ~= "" then
+		table.insert(st.lines, "")
 	end
-	return s
 end
 
--- Best-effort conversion of Wikipedia's formula LaTeX into readable text.
-local function latex_to_text(tex)
-	local s = tex
-	s = s:gsub("\\left%s*", ""):gsub("\\right%s*", "")
-	s = s:gsub("\\operatorname%s*(%b{})", unbrace)
-	s = s:gsub("\\math%a+%s*(%b{})", unbrace)
-	s = s:gsub("\\text%s*(%b{})", unbrace)
-	repeat
-		local before = s
-		s = s:gsub("\\[td]?frac%s*(%b{})%s*(%b{})", function(a, b)
-			return group(unbrace(a)) .. "/" .. group(unbrace(b))
-		end)
-		s = s:gsub("\\sqrt%s*(%b{})", function(a)
-			return "sqrt(" .. unbrace(a) .. ")"
-		end)
-	until s == before
-	s = s:gsub("([_^])%s*(%b{})", function(op, a)
-		return op .. group(unbrace(a))
-	end)
-	s = s:gsub("\\[,;:!]", " ")
-	s = s:gsub("\\(%a+)", function(cmd)
-		return " " .. (SYMBOLS[cmd] or cmd) .. " "
-	end)
-	s = s:gsub("[{}]", "")
-	s = s:gsub("%s*([=/_^])%s*", "%1")
-	s = s:gsub("%s+", " ")
-	return vim.trim(s)
-end
-
--- Turn a TextExtracts plain-text article into man-page style lines.
--- Returns the lines and a list of { row = 0-indexed line, group = hl group }.
---
--- Formulas arrive as a dump of indented lines (the exploded MathML symbols)
--- followed by the LaTeX source in a {\displaystyle ...} block. Only the LaTeX
--- is kept, converted to readable text and spliced back into the sentence.
-function M.render(title, extract, opts)
-	local width = opts.width
-	local tag = title:upper() .. "(WIKI)"
-	local lines = { layout(tag, "Wikipedia", tag, width), "" }
-	local hls = { { row = 0, group = "Comment" } }
-
-	local para, after_math = {}, false
-	-- Formulas are bracketed with \1/\2 sentinel bytes so their positions
-	-- survive word-wrapping; here they become column ranges for highlighting.
-	local function flush()
-		after_math = false
-		if #para == 0 then
-			return
-		end
-		local text = table.concat(para, " "):gsub("%s+([,.;:!?])", "%1")
-		local in_math = false
-		for _, wline in ipairs(wrap(text, width, INDENT)) do
-			local clean, spans = "", {}
-			local start = in_math and INDENT or nil
-			for i = 1, #wline do
-				local c = wline:sub(i, i)
-				if c == "\1" then
-					start = #clean
-				elseif c == "\2" then
-					if start then
-						table.insert(spans, { start, #clean })
-					end
-					start = nil
-				else
-					clean = clean .. c
+-- Wrap sentinel-marked text and convert the sentinels into column ranges.
+local function emit(st, text, first_prefix, cont_prefix)
+	cont_prefix = cont_prefix or first_prefix
+	local cur -- highlight group of a span still open from the previous line
+	local wrapped = wrap(text, st.width, first_prefix, cont_prefix)
+	for i, wline in ipairs(wrapped) do
+		local clean, spans = "", {}
+		local start = cur and #(i == 1 and first_prefix or cont_prefix) or nil
+		for j = 1, #wline do
+			local c = wline:sub(j, j)
+			local g = SPAN_GROUP[c]
+			if g then
+				cur = g
+				start = #clean
+			elseif c == "\2" then
+				if cur and start then
+					table.insert(spans, { start, #clean, cur })
 				end
-			end
-			in_math = start ~= nil
-			if start then
-				table.insert(spans, { start, #clean })
-			end
-			table.insert(lines, clean)
-			for _, sp in ipairs(spans) do
-				table.insert(hls, { row = #lines - 1, col = sp[1], end_col = sp[2], group = "WikimanMath" })
-			end
-		end
-		table.insert(lines, "")
-		para = {}
-	end
-
-	for _, raw in ipairs(vim.split(preprocess(extract), "\n")) do
-		local eq, heading = raw:match("^(=+)%s*(.-)%s*=+%s*$")
-		if eq and heading and heading ~= "" then
-			flush()
-			if lines[#lines] ~= "" then
-				table.insert(lines, "")
-			end
-			if #eq <= 2 then
-				table.insert(lines, heading:upper())
+				cur = nil
+				start = nil
 			else
-				table.insert(lines, "   " .. heading)
+				clean = clean .. c
 			end
-			table.insert(hls, { row = #lines - 1, group = "Title" })
-			table.insert(lines, "")
-		elseif raw:match("^%s%s") then
-			-- lines indented by 2+ spaces only occur in formula dumps
-			local braced = raw:match("^%s*(%b{})%s*$")
-			local tex = braced and braced:match("^{\\[a-z]*style%s*(.*)}$")
-			if tex then
-				local formula = latex_to_text(tex)
-				if formula ~= "" then
-					table.insert(para, "\1" .. formula .. "\2")
-					after_math = true
-				end
+		end
+		if cur and start then
+			table.insert(spans, { start, #clean, cur })
+		end
+		table.insert(st.lines, clean)
+		for _, sp in ipairs(spans) do
+			if sp[2] > sp[1] then
+				table.insert(st.hls, { row = #st.lines - 1, col = sp[1], end_col = sp[2], group = sp[3] })
 			end
-		elseif vim.trim(raw) == "" then
-			flush()
-		else
-			-- a single leading space marks text resuming after a formula;
-			-- lowercase or punctuation right after one does too
-			local line = raw:gsub("^ ", "")
-			local continues = (raw:match("^ ") and #para > 0) or (after_math and line:match("^[%l,;:.%)%]]"))
-			if not continues then
-				flush()
-			end
-			table.insert(para, line)
-			after_math = false
 		end
 	end
-	flush()
+end
 
-	if lines[#lines] ~= "" then
-		table.insert(lines, "")
+-- Word-wrap a table cell to a column display width, hard-splitting
+-- words that do not fit on their own line.
+local function wrap_cell(text, width)
+	local dw = vim.fn.strdisplaywidth
+	local lines, line = {}, ""
+	local function push(word)
+		local cand = line == "" and word or line .. " " .. word
+		if dw(cand) <= width then
+			line = cand
+		else
+			if line ~= "" then
+				table.insert(lines, line)
+			end
+			while dw(word) > width do
+				local head = vim.fn.strcharpart(word, 0, width)
+				table.insert(lines, head)
+				word = word:sub(#head + 1)
+			end
+			line = word
+		end
 	end
-	table.insert(lines, layout("Wikipedia", os.date("%Y-%m-%d"), tag, width))
-	table.insert(hls, { row = #lines - 1, group = "Comment" })
-	return lines, hls
+	for word in text:gmatch("%S+") do
+		push(word)
+	end
+	if line ~= "" or #lines == 0 then
+		table.insert(lines, line)
+	end
+	return lines
+end
+
+-- Draw a table as a box-drawing grid. Colspan cells render as merged
+-- segments across their columns; border junctions follow the actual cell
+-- boundaries of the rows above and below.
+local function render_table(st, block)
+	local dw = vim.fn.strdisplaywidth
+	local grid, occ, ncols = {}, {}, 0
+	local header_rows = 0
+	for r, row in ipairs(block.rows) do
+		grid[r] = grid[r] or {}
+		occ[r] = occ[r] or {}
+		local c = 1
+		local all_header = #row > 0
+		for _, cell in ipairs(row) do
+			while occ[r][c] do
+				c = c + 1
+			end
+			for rr = r, r + cell.rowspan - 1 do
+				occ[rr] = occ[rr] or {}
+				grid[rr] = grid[rr] or {}
+				grid[rr][c] = { text = rr == r and cell.text or "", span = cell.colspan }
+				for cc = c, c + cell.colspan - 1 do
+					occ[rr][cc] = true
+					if cc > c then
+						grid[rr][cc] = { covered = true }
+					end
+				end
+			end
+			c = c + cell.colspan
+			all_header = all_header and cell.header
+		end
+		ncols = math.max(ncols, c - 1)
+		if all_header and header_rows == r - 1 then
+			header_rows = r
+		end
+	end
+	local nrows = #grid
+	if nrows == 0 or ncols == 0 then
+		return
+	end
+	for r = 1, nrows do
+		for c = 1, ncols do
+			grid[r][c] = grid[r][c] or { text = "", span = 1 }
+		end
+	end
+
+	-- column widths from unmerged cells; merged content wraps to fit
+	local colw = {}
+	local total = 0
+	for c = 1, ncols do
+		local w = 1
+		for r = 1, nrows do
+			local cell = grid[r][c]
+			if not cell.covered and (cell.span or 1) == 1 then
+				w = math.max(w, dw(cell.text))
+			end
+		end
+		colw[c] = w
+		total = total + w
+	end
+	-- shrink the widest columns until the table fits (or columns get narrow)
+	local avail = st.width - INDENT - (3 * ncols + 1)
+	while total > avail do
+		local mi = 1
+		for c = 2, ncols do
+			if colw[c] > colw[mi] then
+				mi = c
+			end
+		end
+		if colw[mi] <= 8 then
+			break
+		end
+		colw[mi] = colw[mi] - 1
+		total = total - 1
+	end
+
+	-- cell boundaries per row: brk[r][c] is true when a bar follows column c
+	local brk = {}
+	for r = 1, nrows do
+		brk[r] = {}
+		local c = 1
+		while c <= ncols do
+			c = c + math.min(grid[r][c].span or 1, ncols - c + 1)
+			if c <= ncols then
+				brk[r][c - 1] = true
+			end
+		end
+	end
+	local function banner(r)
+		return ncols > 1 and next(brk[r]) == nil
+	end
+
+	ensure_blank(st)
+	if block.caption and block.caption ~= "" then
+		emit(st, block.caption, string.rep(" ", INDENT))
+	end
+	local ind = string.rep(" ", INDENT)
+
+	local function border(above, below)
+		local parts = {}
+		for c = 1, ncols do
+			table.insert(parts, string.rep("─", colw[c] + 2))
+			if c < ncols then
+				local a = above and brk[above][c]
+				local b = below and brk[below][c]
+				table.insert(parts, (a and b and "┼") or (a and "┴") or (b and "┬") or "─")
+			end
+		end
+		local left = (above and below and "├") or (below and "┌") or "└"
+		local right = (above and below and "┤") or (below and "┐") or "┘"
+		table.insert(st.lines, ind .. left .. table.concat(parts) .. right)
+		table.insert(st.hls, { row = #st.lines - 1, group = "WikimanTableBorder" })
+	end
+
+	local function draw_row(r)
+		local segs = {}
+		local height = 1
+		local c = 1
+		while c <= ncols do
+			local span = math.min(grid[r][c].span or 1, ncols - c + 1)
+			local w = -3
+			for cc = c, c + span - 1 do
+				w = w + colw[cc] + 3
+			end
+			local cell = wrap_cell(grid[r][c].text or "", w)
+			table.insert(segs, { w = w, lines = cell })
+			height = math.max(height, #cell)
+			c = c + span
+		end
+		for k = 1, height do
+			local parts = {}
+			for _, seg in ipairs(segs) do
+				local s = seg.lines[k] or ""
+				table.insert(parts, " " .. s .. string.rep(" ", seg.w - dw(s)) .. " ")
+			end
+			table.insert(st.lines, ind .. "│" .. table.concat(parts, "│") .. "│")
+		end
+	end
+
+	border(nil, 1)
+	for r = 1, nrows do
+		draw_row(r)
+		if r == nrows then
+			border(r, nil)
+		elseif r == header_rows or banner(r) or banner(r + 1) then
+			border(r, r + 1)
+		end
+	end
+end
+
+-- Turn layout blocks into man-page lines. Returns the lines and a list of
+-- { row, col?, end_col?, group } highlight entries (0-indexed; entries
+-- without cols cover the whole line).
+function M.render(title, blocks, opts)
+	local tag = title:upper() .. "(WIKI)"
+	local st = {
+		width = opts.width,
+		lines = { layout(tag, "Wikipedia", tag, opts.width), "" },
+		hls = { { row = 0, group = "Comment" } },
+	}
+	local body = string.rep(" ", INDENT)
+
+	local prev
+	for _, b in ipairs(blocks) do
+		if b.type == "heading" then
+			ensure_blank(st)
+			if b.level <= 2 then
+				table.insert(st.lines, b.text:upper())
+			else
+				table.insert(st.lines, string.rep(" ", (b.level - 2) * 3) .. b.text)
+			end
+			table.insert(st.hls, { row = #st.lines - 1, group = "Title" })
+			table.insert(st.lines, "")
+		elseif b.type == "para" then
+			ensure_blank(st)
+			local pfx = string.rep(" ", INDENT + (b.indent or 0))
+			emit(st, b.text, pfx)
+		elseif b.type == "item" then
+			if prev ~= "item" then
+				ensure_blank(st)
+			end
+			local base = string.rep(" ", INDENT + (b.depth - 1) * 2)
+			emit(st, b.text, base .. b.marker .. " ", base .. string.rep(" ", vim.fn.strdisplaywidth(b.marker) + 1))
+		elseif b.type == "kv" then
+			if prev ~= "kv" then
+				ensure_blank(st)
+			end
+			if b.value == "" then
+				emit(st, b.key, body)
+				table.insert(st.hls, { row = #st.lines - 1, group = "Title" })
+			else
+				emit(st, b.value, body .. b.key .. ": ", body .. "  ")
+			end
+		elseif b.type == "table" then
+			render_table(st, b)
+		end
+		prev = b.type
+	end
+
+	ensure_blank(st)
+	table.insert(st.lines, layout("Wikipedia", os.date("%Y-%m-%d"), tag, opts.width))
+	table.insert(st.hls, { row = #st.lines - 1, group = "Comment" })
+	return st.lines, st.hls
 end
 
 return M

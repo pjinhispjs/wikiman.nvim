@@ -42,27 +42,35 @@ local function request(url, cb)
 	end
 end
 
--- Fetch a full article as plain text. cb(page) where page has .title and
--- .extract; cb(nil, "not_found") if the article does not exist.
+-- Fetch a rendered article. cb(page) where page has .title and .html;
+-- cb(nil, "not_found") if the article does not exist.
 function M.fetch(title, lang, cb)
 	local url = api_url(lang, {
-		action = "query",
-		prop = "extracts",
-		explaintext = "1",
+		action = "parse",
+		page = title,
+		prop = "text",
 		format = "json",
 		redirects = "1",
-		titles = title,
+		disableeditsection = "1",
+		disablelimitreport = "1",
+		disabletoc = "1",
 	})
 	request(url, function(data, err)
 		if not data then
 			return cb(nil, err)
 		end
-		local pages = vim.tbl_get(data, "query", "pages") or {}
-		local _, page = next(pages)
-		if not page or page.missing ~= nil or type(page.extract) ~= "string" then
-			return cb(nil, "not_found")
+		if data.error then
+			local code = data.error.code
+			if code == "missingtitle" or code == "invalidtitle" then
+				return cb(nil, "not_found")
+			end
+			return cb(nil, data.error.info or code or "API error")
 		end
-		cb(page)
+		local html = vim.tbl_get(data, "parse", "text", "*")
+		if type(html) ~= "string" then
+			return cb(nil, "unexpected API response")
+		end
+		cb({ title = data.parse.title, html = html })
 	end)
 end
 

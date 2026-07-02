@@ -37,18 +37,28 @@ require("wikiman").setup({
 
 ## How it works
 
-Articles are fetched as plain text from the MediaWiki API (TextExtracts) with
-`curl` via `vim.system()`, then rendered into a read-only scratch buffer with
-man-page conventions: uppercased section headings, indented body text, and a
-`NAME(WIKI)` header. Title completion uses the opensearch API.
+Articles are fetched as rendered HTML from the MediaWiki API (`action=parse`)
+with `curl` via `vim.system()`, parsed by a small built-in HTML reader, and
+rendered into a read-only scratch buffer with man-page conventions: uppercased
+section headings, indented body text, and a `NAME(WIKI)` header. Title
+completion uses the opensearch API.
 
-Math formulas are converted from LaTeX into readable text (`1/π`, `sqrt(163)`,
-`Σ_(k=0)^∞`) and highlighted with the `WikimanMath` group, which links to
-`Special` by default:
+- Tables render as box-drawing grids (colspan/rowspan included); infoboxes
+  become key/value lists
+- Math formulas are converted from LaTeX into readable text (`1/π`,
+  `sqrt(163)`, `Σ_(k=0)^∞`)
+- Citations stay inline as `[1]` markers, and the references section keeps
+  external URLs in `<angle brackets>`
+- Images render as `[image: caption or alt text]`
 
-```lua
-vim.api.nvim_set_hl(0, "WikimanMath", { fg = "#e5c07b" })
-```
+Highlight groups, overridable with `vim.api.nvim_set_hl`:
+
+| Group | Default link | Used for |
+|---|---|---|
+| `WikimanMath` | `Special` | formulas |
+| `WikimanLink` | `Underlined` | links to other articles |
+| `WikimanCitation` | `Comment` | citation markers, image placeholders |
+| `WikimanTableBorder` | `Comment` | table borders |
 
 ## Tests
 

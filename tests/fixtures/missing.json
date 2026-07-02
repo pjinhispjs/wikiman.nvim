@@ -1,1 +1,1 @@
-{"batchcomplete":"","query":{"pages":{"-1":{"ns":0,"title":"Missingno","missing":""}}}}
+{"error":{"code":"missingtitle","info":"The page you specified doesn't exist.","docref":"See https://en.wikipedia.org/w/api.php for API usage."}}
