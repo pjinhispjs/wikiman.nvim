@@ -64,10 +64,15 @@ local function display(page)
 	bufs[page.title] = buf
 	vim.api.nvim_buf_set_name(buf, "wiki://" .. page.title)
 
+	vim.api.nvim_set_hl(0, "WikimanMath", { link = "Special", default = true })
 	local lines, hls = render.render(page.title, page.extract, { width = M.config.width })
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 	for _, h in ipairs(hls) do
-		vim.api.nvim_buf_set_extmark(buf, ns, h.row, 0, { end_row = h.row + 1, hl_group = h.group })
+		if h.end_col then
+			vim.api.nvim_buf_set_extmark(buf, ns, h.row, h.col, { end_col = h.end_col, hl_group = h.group })
+		else
+			vim.api.nvim_buf_set_extmark(buf, ns, h.row, 0, { end_row = h.row + 1, hl_group = h.group })
+		end
 	end
 
 	vim.bo[buf].modifiable = false

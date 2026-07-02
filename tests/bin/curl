@@ -6,5 +6,6 @@ for arg in "$@"; do url="$arg"; done
 case "$url" in
   *action=opensearch*) cat "$fixtures/opensearch.json" ;;
   *Missingno*) cat "$fixtures/missing.json" ;;
+  *Chudnovsky*) cat "$fixtures/math.json" ;;
   *) cat "$fixtures/article.json" ;;
 esac

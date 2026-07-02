@@ -42,6 +42,14 @@ Articles are fetched as plain text from the MediaWiki API (TextExtracts) with
 man-page conventions: uppercased section headings, indented body text, and a
 `NAME(WIKI)` header. Title completion uses the opensearch API.
 
+Math formulas are converted from LaTeX into readable text (`1/π`, `sqrt(163)`,
+`Σ_(k=0)^∞`) and highlighted with the `WikimanMath` group, which links to
+`Special` by default:
+
+```lua
+vim.api.nvim_set_hl(0, "WikimanMath", { fg = "#e5c07b" })
+```
+
 ## Tests
 
 ```
