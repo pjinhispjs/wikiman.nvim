@@ -4,6 +4,8 @@ Read Wikipedia articles in NeoVim as if they were man pages.
 
 Requires NeoVim 0.10+ and `curl`.
 
+<img width="507" height="576" alt="screenshot" src="https://github.com/user-attachments/assets/96b60a43-e40d-4a8e-8e3e-179ff541a2c4" />
+
 ## Usage
 
 ```
