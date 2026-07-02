@@ -84,6 +84,7 @@ local function display(page)
 	for group, target in pairs({
 		WikimanMath = "Special",
 		WikimanLink = "Underlined",
+		WikimanCode = "String",
 		WikimanCitation = "Comment",
 		WikimanTableBorder = "Comment",
 	}) do

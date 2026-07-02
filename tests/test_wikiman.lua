@@ -75,6 +75,12 @@ check(text:find("indentation.[1] Python", 1, true), "citation indicator is kept 
 check(text:find("python.org <https://www.python.org/>", 1, true), "external links show their URL")
 check(text:find("[image: Guido van Rossum in 2006]", 1, true), "figures render caption or alt text")
 
+-- Code renders highlighted; <pre> blocks keep their line structure
+check(vim.tbl_contains(highlights("WikimanCode"), "print"), "inline code is highlighted")
+check(vim.tbl_contains(highlights("WikimanLink"), "print()"), "code inside a link stays a whole link span")
+check(vim.tbl_contains(lines, "       def greet():"), "pre blocks keep their lines verbatim")
+check(vim.tbl_contains(lines, '           print("hello")'), "pre blocks keep leading indentation")
+
 -- Tables render as box-drawing grids
 check(text:find("Release history", 1, true), "table caption is shown")
 check(text:find("│ Version │ Released │", 1, true), "table header row renders in a grid")

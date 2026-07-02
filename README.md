@@ -50,6 +50,8 @@ completion uses the opensearch API.
 - Citations stay inline as `[1]` markers, and the references section keeps
   external URLs in `<angle brackets>`
 - Images render as `[image: caption or alt text]`
+- Inline `code` is highlighted, and `<pre>` blocks (source listings,
+  pseudocode) keep their line structure instead of word-wrapping
 
 Highlight groups, overridable with `vim.api.nvim_set_hl`:
 
@@ -57,6 +59,7 @@ Highlight groups, overridable with `vim.api.nvim_set_hl`:
 |---|---|---|
 | `WikimanMath` | `Special` | formulas |
 | `WikimanLink` | `Underlined` | links to other articles |
+| `WikimanCode` | `String` | inline code and pre blocks |
 | `WikimanCitation` | `Comment` | citation markers, image placeholders |
 | `WikimanTableBorder` | `Comment` | table borders |
 

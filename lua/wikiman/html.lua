@@ -3,7 +3,8 @@ local latex = require("wikiman.latex")
 local M = {}
 
 -- Inline spans are marked with sentinel bytes that survive word-wrapping:
--- \1 starts math, \3 starts a link, \5 starts a citation, \2 ends any span.
+-- \1 starts math, \3 starts a link, \4 starts code, \5 starts a citation,
+-- \2 ends any span.
 
 -- Wikipedia templates emit invisible formatting characters. Word joiners
 -- (U+2060) come in pairs around inline math like 22/7, so those become
@@ -218,6 +219,10 @@ inline = function(node, out, in_span, links)
 				table.insert(out, "\1")
 				inline(child, out, true, links)
 				table.insert(out, "\2")
+			elseif tag == "code" and not in_span then
+				table.insert(out, "\4")
+				inline(child, out, true, links)
+				table.insert(out, "\2")
 			elseif tag == "sup" and (has_class(child, "reference") or has_class(child, "citation")) then
 				local t = vim.trim(textcontent(child))
 				if t ~= "" then
@@ -393,6 +398,41 @@ dl_blocks = function(node, blocks)
 	end
 end
 
+-- Verbatim text of a <pre> block: entities decoded, line breaks kept.
+local function pre_text(node, out)
+	for _, child in ipairs(node.children) do
+		if type(child) == "string" then
+			table.insert(out, decode_entities(child))
+		elseif not skipped(child) then
+			if child.tag == "br" then
+				table.insert(out, "\n")
+			else
+				pre_text(child, out)
+			end
+		end
+	end
+end
+
+-- <pre> keeps its line structure instead of word-wrapping.
+local function pre_block(node, blocks)
+	local out = {}
+	pre_text(node, out)
+	local text = table.concat(out):gsub("[\1-\6]", ""):gsub("\t", "    ")
+	local lines = vim.split(text, "\n")
+	for i, l in ipairs(lines) do
+		lines[i] = l:gsub("%s+$", "")
+	end
+	while lines[1] == "" do
+		table.remove(lines, 1)
+	end
+	while #lines > 0 and lines[#lines] == "" do
+		table.remove(lines)
+	end
+	if #lines > 0 then
+		table.insert(blocks, { type = "pre", lines = lines })
+	end
+end
+
 local HEADING = { h1 = 1, h2 = 2, h3 = 3, h4 = 4, h5 = 5, h6 = 6 }
 local RECURSE = { blockquote = true, div = true, section = true, center = true, main = true }
 
@@ -414,6 +454,8 @@ walk = function(node, blocks)
 				list_items(child, blocks, 1, tag == "ol")
 			elseif tag == "dl" then
 				dl_blocks(child, blocks)
+			elseif tag == "pre" then
+				pre_block(child, blocks)
 			elseif tag == "table" then
 				if has_class(child, "infobox") then
 					infobox(child, blocks)

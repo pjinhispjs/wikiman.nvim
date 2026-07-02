@@ -2,7 +2,12 @@ local M = {}
 
 local INDENT = 7
 
-local SPAN_GROUP = { ["\1"] = "WikimanMath", ["\3"] = "WikimanLink", ["\5"] = "WikimanCitation" }
+local SPAN_GROUP = {
+	["\1"] = "WikimanMath",
+	["\3"] = "WikimanLink",
+	["\4"] = "WikimanCode",
+	["\5"] = "WikimanCitation",
+}
 
 local function wrap(text, width, first_prefix, cont_prefix)
 	local lines = {}
@@ -312,6 +317,12 @@ function M.render(title, blocks, opts)
 				table.insert(st.hls, { row = #st.lines - 1, group = "Title" })
 			else
 				emit(st, b.value, body .. b.key .. ": ", body .. "  ")
+			end
+		elseif b.type == "pre" then
+			ensure_blank(st)
+			for _, l in ipairs(b.lines) do
+				table.insert(st.lines, l == "" and "" or string.rep(" ", INDENT) .. l)
+				table.insert(st.hls, { row = #st.lines - 1, group = "WikimanCode" })
 			end
 		elseif b.type == "table" then
 			render_table(st, b)
