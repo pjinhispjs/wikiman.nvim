@@ -1,0 +1,53 @@
+# wikiman.nvim
+
+Read Wikipedia articles in NeoVim as if they were man pages.
+
+Requires NeoVim 0.10+ and `curl`.
+
+## Usage
+
+```
+:Wiki Python (programming language)
+```
+
+Tab-completion suggests article titles as you type. Inside an article buffer:
+
+- `q` closes the window
+- `K` opens the article for the word under the cursor
+- `K` in visual mode opens the article for the selection (use this for
+  multi-word titles)
+
+## Install
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{ "pjinhispjs/wikiman.nvim" }
+```
+
+No `setup()` call is required. To change defaults:
+
+```lua
+require("wikiman").setup({
+  lang = "en",     -- Wikipedia language subdomain
+  open = "split",  -- "split" | "vsplit" | "tab"
+  width = 78,      -- text width of the rendered article
+})
+```
+
+## How it works
+
+Articles are fetched as plain text from the MediaWiki API (TextExtracts) with
+`curl` via `vim.system()`, then rendered into a read-only scratch buffer with
+man-page conventions: uppercased section headings, indented body text, and a
+`NAME(WIKI)` header. Title completion uses the opensearch API.
+
+## Tests
+
+```
+tests/run.sh
+```
+
+Runs headless-nvim E2E tests offline: a stub `curl` on `$PATH` serves JSON
+fixtures, and the tests drive `:Wiki` and assert on buffer contents, keymaps,
+error handling, and completion.

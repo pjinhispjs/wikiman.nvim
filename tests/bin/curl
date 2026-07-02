@@ -1,0 +1,10 @@
+#!/bin/sh
+# Offline stand-in for curl: serves fixtures based on the requested URL.
+fixtures="$(dirname "$0")/../fixtures"
+url=""
+for arg in "$@"; do url="$arg"; done
+case "$url" in
+  *action=opensearch*) cat "$fixtures/opensearch.json" ;;
+  *Missingno*) cat "$fixtures/missing.json" ;;
+  *) cat "$fixtures/article.json" ;;
+esac

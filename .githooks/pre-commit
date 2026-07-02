@@ -1,0 +1,14 @@
+#!/bin/sh
+# Enforce stylua default formatting on staged Lua files.
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.lua')
+[ -z "$files" ] && exit 0
+
+if ! command -v stylua >/dev/null 2>&1; then
+  echo "pre-commit: stylua not found on PATH" >&2
+  exit 1
+fi
+
+if ! echo "$files" | xargs stylua --check; then
+  echo "pre-commit: formatting errors found, run 'stylua .' to fix" >&2
+  exit 1
+fi
