@@ -1,6 +1,7 @@
 local M = {}
 
-local CURL = { "curl", "-s", "--fail", "--max-time", "15", "-A", "wikiman.nvim" }
+local UA = "wikiman.nvim (https://github.com/pjinhispjs/wikiman.nvim)"
+local CURL = { "curl", "-s", "--fail", "--max-time", "15", "-A", UA }
 
 local function encode(s)
 	return (s:gsub("[^%w%-%._~]", function(c)

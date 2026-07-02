@@ -1,0 +1,95 @@
+*wikiman.txt*	Read Wikipedia articles as if they were man pages
+
+==============================================================================
+CONTENTS						*wikiman* *wikiman-contents*
+
+	1. Introduction ................ |wikiman-introduction|
+	2. Requirements ................ |wikiman-requirements|
+	3. Usage ....................... |wikiman-usage|
+	4. Mappings .................... |wikiman-mappings|
+	5. Configuration ............... |wikiman-configuration|
+	6. Highlight groups ............ |wikiman-highlights|
+	7. Health check ................ |wikiman-health|
+
+==============================================================================
+1. INTRODUCTION					*wikiman-introduction*
+
+wikiman.nvim fetches Wikipedia articles and renders them in a read-only
+buffer with man-page conventions: uppercased section headings, indented body
+text, and a NAME(WIKI) header.
+
+Articles are fetched as rendered HTML from the MediaWiki API and converted by
+a small built-in HTML reader:
+
+- Tables render as box-drawing grids (colspan/rowspan included); infoboxes
+  become key/value lists
+- Math formulas are converted from LaTeX into readable text
+- Citations stay inline as [1] markers; external links keep their URL in
+  <angle brackets>
+- Images render as [image: caption or alt text]
+- Inline code is highlighted, and <pre> blocks keep their line structure
+
+==============================================================================
+2. REQUIREMENTS					*wikiman-requirements*
+
+- NeoVim 0.10 or later
+- `curl` on your $PATH
+
+There are no plugin dependencies.
+
+==============================================================================
+3. USAGE						*wikiman-usage* *:Wiki*
+
+:Wiki {title}
+	Open the Wikipedia article {title} in a new window. Redirects are
+	followed, so common synonyms work. Tab-completion suggests article
+	titles as you type.
+
+	If no article matches, a warning lists close title suggestions.
+
+Reopening an article that is already loaded reuses its buffer.
+
+==============================================================================
+4. MAPPINGS						*wikiman-mappings*
+
+Inside an article buffer:
+
+	q	Close the article window.
+
+	K	On a highlighted link, jump to the exact article the link
+		targets. On plain text, look up the word under the cursor.
+
+	{Visual}K
+		Look up the selected text as an article title.
+
+==============================================================================
+5. CONFIGURATION					*wikiman-configuration*
+							*wikiman-setup*
+
+No setup() call is required. To change defaults: >lua
+
+	require("wikiman").setup({
+		lang = "en",     -- Wikipedia language subdomain
+		open = "split",  -- "split" | "vsplit" | "tab"
+		width = 78,      -- text width of the rendered article
+	})
+<
+==============================================================================
+6. HIGHLIGHT GROUPS					*wikiman-highlights*
+
+All groups are defined with default links and can be overridden with
+|nvim_set_hl()|:
+
+	*WikimanMath*		formulas		links to |hl-Special|
+	*WikimanLink*		links to other articles	links to |hl-Underlined|
+	*WikimanCode*		inline code, pre blocks	links to String
+	*WikimanCitation*	citations, images	links to |hl-Comment|
+	*WikimanTableBorder*	table borders		links to |hl-Comment|
+
+==============================================================================
+7. HEALTH CHECK					*wikiman-health*
+
+Run `:checkhealth wikiman` to verify the NeoVim version and that `curl` is
+available.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
