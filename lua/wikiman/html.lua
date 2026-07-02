@@ -171,6 +171,15 @@ local function find_tag(node, tag)
 	end
 end
 
+-- "/wiki/Foo_%28bar%29#Baz" -> "Foo (bar)"
+local function url_to_title(href)
+	local path = href:sub(7):gsub("#.*$", "")
+	path = path:gsub("%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end)
+	return (path:gsub("_", " "))
+end
+
 local inline
 
 -- Text content with entities decoded and no new sentinels opened.
@@ -182,7 +191,8 @@ end
 
 -- Collect the inline text of a node. in_span suppresses opening nested
 -- sentinel spans (and external URL suffixes) inside an already-open span.
-inline = function(node, out, in_span)
+-- Targets of \3 link spans are appended to links in document order.
+inline = function(node, out, in_span, links)
 	for _, child in ipairs(node.children) do
 		if type(child) == "string" then
 			table.insert(out, decode_entities(child))
@@ -206,7 +216,7 @@ inline = function(node, out, in_span)
 				end
 			elseif has_class(child, "texhtml") and not in_span then
 				table.insert(out, "\1")
-				inline(child, out, true)
+				inline(child, out, true, links)
 				table.insert(out, "\2")
 			elseif tag == "sup" and (has_class(child, "reference") or has_class(child, "citation")) then
 				local t = vim.trim(textcontent(child))
@@ -216,8 +226,11 @@ inline = function(node, out, in_span)
 			elseif tag == "a" then
 				local href = attrs.href or ""
 				if href:find("^/wiki/") and not in_span then
+					if links then
+						table.insert(links, url_to_title(href))
+					end
 					table.insert(out, "\3")
-					inline(child, out, true)
+					inline(child, out, true, links)
 					table.insert(out, "\2")
 				elseif href:find("^https?://") then
 					local t = vim.trim(textcontent(child))
@@ -226,22 +239,31 @@ inline = function(node, out, in_span)
 						table.insert(out, " <" .. href .. ">")
 					end
 				else
-					inline(child, out, in_span)
+					inline(child, out, in_span, links)
 				end
 			elseif tag == "br" then
 				table.insert(out, " ")
 			elseif tag ~= "img" then
-				inline(child, out, in_span)
+				-- block-level boundaries separate words even without whitespace
+				local blockish = tag == "div" or tag == "p" or tag == "li" or tag == "dd" or tag == "dt"
+				if blockish then
+					table.insert(out, " ")
+				end
+				inline(child, out, in_span, links)
+				if blockish then
+					table.insert(out, " ")
+				end
 			end
 		end
 	end
 end
 
--- Inline text with sentinels, whitespace collapsed.
+-- Inline text with sentinels, whitespace collapsed. Also returns the
+-- link targets, ordered like the \3 spans in the text.
 local function block_text(node)
-	local out = {}
-	inline(node, out, false)
-	return vim.trim(table.concat(out):gsub("%s+", " "))
+	local out, links = {}, {}
+	inline(node, out, false, links)
+	return vim.trim(table.concat(out):gsub("%s+", " ")), links
 end
 
 -- Plain text: no sentinels, whitespace collapsed. Used for headings and cells.
@@ -319,13 +341,14 @@ list_items = function(node, blocks, depth, ordered)
 					table.insert(shallow.children, c)
 				end
 			end
-			local text = block_text(shallow)
+			local text, links = block_text(shallow)
 			if has_visible_text(text) then
 				table.insert(blocks, {
 					type = "item",
 					depth = depth,
 					marker = ordered and (n .. ".") or "•",
 					text = text,
+					links = links,
 				})
 			end
 			for _, sub in ipairs(nested) do
@@ -345,9 +368,9 @@ dl_blocks = function(node, blocks)
 	for _, c in ipairs(node.children) do
 		if type(c) == "table" and not skipped(c) then
 			if c.tag == "dt" then
-				local text = block_text(c)
+				local text, links = block_text(c)
 				if has_visible_text(text) then
-					table.insert(blocks, { type = "para", text = text })
+					table.insert(blocks, { type = "para", text = text, links = links })
 				end
 			elseif c.tag == "dd" then
 				local nested = false
@@ -360,9 +383,9 @@ dl_blocks = function(node, blocks)
 				if nested then
 					walk(c, blocks)
 				else
-					local text = block_text(c)
+					local text, links = block_text(c)
 					if has_visible_text(text) then
-						table.insert(blocks, { type = "para", text = text, indent = 3 })
+						table.insert(blocks, { type = "para", text = text, indent = 3, links = links })
 					end
 				end
 			end
@@ -383,9 +406,9 @@ walk = function(node, blocks)
 					table.insert(blocks, { type = "heading", level = HEADING[tag], text = text })
 				end
 			elseif tag == "p" then
-				local text = block_text(child)
+				local text, links = block_text(child)
 				if has_visible_text(text) then
-					table.insert(blocks, { type = "para", text = text })
+					table.insert(blocks, { type = "para", text = text, links = links })
 				end
 			elseif tag == "ul" or tag == "ol" then
 				list_items(child, blocks, 1, tag == "ol")

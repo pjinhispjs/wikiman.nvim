@@ -13,9 +13,9 @@ Requires NeoVim 0.10+ and `curl`.
 Tab-completion suggests article titles as you type. Inside an article buffer:
 
 - `q` closes the window
-- `K` opens the article for the word under the cursor
-- `K` in visual mode opens the article for the selection (use this for
-  multi-word titles)
+- `K` on a highlighted link jumps to its exact target article; on plain
+  text it looks up the word under the cursor
+- `K` in visual mode opens the article for the selection
 
 ## Install
 

@@ -88,6 +88,42 @@ check(text:find("• Python Software Foundation", 1, true), "list items render w
 check(vim.tbl_contains(highlights("WikimanLink"), "programming language"), "wiki links are highlighted")
 check(vim.tbl_contains(highlights("WikimanCitation"), "[1]"), "citations are highlighted")
 
+-- K follows the link under the cursor to its exact target
+local wikins = vim.api.nvim_get_namespaces().wikiman
+for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, wikins, 0, -1, { details = true })) do
+	if m[4].hl_group == "WikimanLink" then
+		local line = vim.api.nvim_buf_get_lines(0, m[2], m[2] + 1, false)[1]
+		if line:sub(m[3] + 1, m[4].end_col) == "programming language" then
+			vim.api.nvim_win_set_cursor(0, { m[2] + 1, m[3] })
+			break
+		end
+	end
+end
+notifications = {}
+vim.cmd("normal K")
+check(
+	vim.wait(5000, function()
+		return notified("fetching Programming language")
+	end),
+	"K on a link opens its href target, not the visible word"
+)
+vim.wait(200, function()
+	return false
+end)
+
+vim.fn.search("readability")
+notifications = {}
+vim.cmd("normal K")
+check(
+	vim.wait(5000, function()
+		return notified("fetching readability")
+	end),
+	"K on plain text still falls back to the word under the cursor"
+)
+vim.wait(200, function()
+	return false
+end)
+
 -- q closes the window
 check(#vim.api.nvim_tabpage_list_wins(0) == 2, "article opened in a split")
 vim.cmd("normal q")

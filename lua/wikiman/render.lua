@@ -41,9 +41,10 @@ local function ensure_blank(st)
 end
 
 -- Wrap sentinel-marked text and convert the sentinels into column ranges.
-local function emit(st, text, first_prefix, cont_prefix)
+-- links holds the target titles of \3 spans in order of appearance.
+local function emit(st, text, first_prefix, cont_prefix, links)
 	cont_prefix = cont_prefix or first_prefix
-	local cur -- highlight group of a span still open from the previous line
+	local cur, target -- span group and link target still open from the previous line
 	local wrapped = wrap(text, st.width, first_prefix, cont_prefix)
 	for i, wline in ipairs(wrapped) do
 		local clean, spans = "", {}
@@ -53,24 +54,32 @@ local function emit(st, text, first_prefix, cont_prefix)
 			local g = SPAN_GROUP[c]
 			if g then
 				cur = g
+				target = c == "\3" and links and table.remove(links, 1) or nil
 				start = #clean
 			elseif c == "\2" then
 				if cur and start then
-					table.insert(spans, { start, #clean, cur })
+					table.insert(spans, { start, #clean, cur, target })
 				end
 				cur = nil
+				target = nil
 				start = nil
 			else
 				clean = clean .. c
 			end
 		end
 		if cur and start then
-			table.insert(spans, { start, #clean, cur })
+			table.insert(spans, { start, #clean, cur, target })
 		end
 		table.insert(st.lines, clean)
 		for _, sp in ipairs(spans) do
 			if sp[2] > sp[1] then
-				table.insert(st.hls, { row = #st.lines - 1, col = sp[1], end_col = sp[2], group = sp[3] })
+				table.insert(st.hls, {
+					row = #st.lines - 1,
+					col = sp[1],
+					end_col = sp[2],
+					group = sp[3],
+					target = sp[4],
+				})
 			end
 		end
 	end
@@ -281,13 +290,19 @@ function M.render(title, blocks, opts)
 		elseif b.type == "para" then
 			ensure_blank(st)
 			local pfx = string.rep(" ", INDENT + (b.indent or 0))
-			emit(st, b.text, pfx)
+			emit(st, b.text, pfx, nil, b.links)
 		elseif b.type == "item" then
 			if prev ~= "item" then
 				ensure_blank(st)
 			end
 			local base = string.rep(" ", INDENT + (b.depth - 1) * 2)
-			emit(st, b.text, base .. b.marker .. " ", base .. string.rep(" ", vim.fn.strdisplaywidth(b.marker) + 1))
+			emit(
+				st,
+				b.text,
+				base .. b.marker .. " ",
+				base .. string.rep(" ", vim.fn.strdisplaywidth(b.marker) + 1),
+				b.links
+			)
 		elseif b.type == "kv" then
 			if prev ~= "kv" then
 				ensure_blank(st)

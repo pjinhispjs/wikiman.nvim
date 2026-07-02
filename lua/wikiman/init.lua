@@ -16,6 +16,22 @@ end
 
 local ns = vim.api.nvim_create_namespace("wikiman")
 local bufs = {} -- title -> bufnr, so reopening an article reuses its buffer
+local link_targets = {} -- bufnr -> { extmark_id -> article title }
+
+-- Title of the link whose extmark is under the cursor, if any.
+local function link_at_cursor(buf)
+	local targets = link_targets[buf]
+	if not targets then
+		return nil
+	end
+	local pos = vim.api.nvim_win_get_cursor(0)
+	local at = { pos[1] - 1, pos[2] }
+	for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, at, at, { overlap = true })) do
+		if targets[m[1]] then
+			return targets[m[1]]
+		end
+	end
+end
 
 local function open_window(buf)
 	local cmd = ({
@@ -39,7 +55,7 @@ local function set_keymaps(buf)
 		end
 	end, opts)
 	vim.keymap.set("n", "K", function()
-		M.open(vim.fn.expand("<cword>"))
+		M.open(link_at_cursor(buf) or vim.fn.expand("<cword>"))
 	end, opts)
 	vim.keymap.set("x", "K", function()
 		local text =
@@ -76,11 +92,20 @@ local function display(page)
 	local blocks = html.to_blocks(page.html)
 	local lines, hls = render.render(page.title, blocks, { width = M.config.width })
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	link_targets[buf] = {}
 	for _, h in ipairs(hls) do
 		if h.end_col then
-			vim.api.nvim_buf_set_extmark(buf, ns, h.row, h.col, { end_col = h.end_col, hl_group = h.group })
+			local id = vim.api.nvim_buf_set_extmark(buf, ns, h.row, h.col, { end_col = h.end_col, hl_group = h.group })
+			if h.target then
+				link_targets[buf][id] = h.target
+			end
 		else
 			vim.api.nvim_buf_set_extmark(buf, ns, h.row, 0, { end_row = h.row + 1, hl_group = h.group })
+		end
+	end
+	for b in pairs(link_targets) do
+		if not vim.api.nvim_buf_is_valid(b) then
+			link_targets[b] = nil
 		end
 	end
 
