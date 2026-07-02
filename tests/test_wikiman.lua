@@ -88,6 +88,8 @@ check(
 )
 check(text:find("The series was published"), "new paragraph after formula stays separate")
 check(not text:find("[\1\2]"), "no sentinel bytes leak into the buffer")
+check(text:find("fractions such as 22/7.", 1, true), "invisible word joiners are stripped")
+check(not text:find("\226\129\160"), "no U+2060 characters remain")
 
 local wikins = vim.api.nvim_get_namespaces().wikiman
 local math_texts = {}
@@ -100,6 +102,7 @@ for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, wikins, 0, -1, { details = t
 end
 local highlighted = table.concat(math_texts, " ")
 check(vim.tbl_contains(math_texts, "d=-163"), "inline formula is highlighted")
+check(vim.tbl_contains(math_texts, "22/7"), "word-joiner fraction is highlighted")
 check(highlighted:find("Σ_(k=0)^∞", 1, true) ~= nil, "display formula is highlighted")
 check(not highlighted:find("Heegner", 1, true), "prose around formulas is not highlighted")
 vim.cmd("normal q")

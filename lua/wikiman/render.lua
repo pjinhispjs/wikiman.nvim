@@ -95,6 +95,16 @@ local SYMBOLS = {
 	bmod = "mod",
 }
 
+-- Wikipedia templates emit invisible formatting characters. Word joiners
+-- (U+2060) come in pairs around inline math like 22/7, so those become
+-- formula sentinels for highlighting. The rest is stripped: soft hyphen,
+-- zero-width space, stray joiners, the invisible math operators
+-- U+2061-U+2064, and the BOM.
+local function preprocess(s)
+	s = s:gsub("\226\129\160([^\n]-)\226\129\160", "\1%1\2")
+	return (s:gsub("\194\173", ""):gsub("\226\128\139", ""):gsub("\226\129[\160-\164]", ""):gsub("\239\187\191", ""))
+end
+
 -- Strip the outer braces of a %b{} capture.
 local function unbrace(braced)
 	return vim.trim(braced:sub(2, -2))
@@ -188,7 +198,7 @@ function M.render(title, extract, opts)
 		para = {}
 	end
 
-	for _, raw in ipairs(vim.split(extract, "\n")) do
+	for _, raw in ipairs(vim.split(preprocess(extract), "\n")) do
 		local eq, heading = raw:match("^(=+)%s*(.-)%s*=+%s*$")
 		if eq and heading and heading ~= "" then
 			flush()
